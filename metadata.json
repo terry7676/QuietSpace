@@ -1,0 +1,8 @@
+{
+  "name": "QuietSpace",
+  "description": "Find your focus zone. Discover quiet cafés, libraries, and workspaces nearby.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-obsidian: #0B0D10;
+  --color-chrome-card: #151A21;
+  --color-graphite: #252C35;
+  --color-electric: #1683FF;
+  --color-neon-blue: #49B8FF;
+  --color-ice: #F5F8FC;
+  --color-silver: #AAB6C4;
+  --color-chrome-border: #3A4653;
+  --color-status-quiet: #31D6C1;
+  --color-status-moderate: #FFB547;
+  --color-status-busy: #FF5C64;
+}
+
+@layer base {
+  html {
+    background-color: #0B0D10;
+    color: #F5F8FC;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  :focus-visible {
+    outline: 2px solid #49B8FF;
+    outline-offset: 2px;
+  }
+}
+
+/* Black-chrome surface treatments */
+.chrome-surface {
+  background: linear-gradient(180deg, rgba(28, 34, 43, 0.92) 0%, rgba(21, 26, 33, 0.98) 100%);
+  border: 1px solid #3A4653;
+  box-shadow:
+    inset 0 1px 0 rgba(245, 248, 252, 0.06),
+    0 12px 32px -12px rgba(0, 0, 0, 0.65);
+}
+
+.chrome-surface-subtle {
+  background: rgba(21, 26, 33, 0.88);
+  border: 1px solid rgba(58, 70, 83, 0.72);
+  box-shadow: inset 0 1px 0 rgba(245, 248, 252, 0.04);
+}
+
+.electric-cta {
+  background: linear-gradient(135deg, #1683FF 0%, #0D6AE0 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 8px 24px -6px rgba(22, 131, 255, 0.55);
+}
+
+.electric-cta:hover {
+  background: linear-gradient(135deg, #2B90FF 0%, #1683FF 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 12px 28px -6px rgba(73, 184, 255, 0.6);
+}
+
+.electric-glow-ring {
+  box-shadow:
+    0 0 0 1px rgba(73, 184, 255, 0.45),
+    0 0 22px -4px rgba(22, 131, 255, 0.45);
+}
+
+/* Subtle radar pulse keyframes */
+@keyframes radarPulse {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+}
+
+.animate-radar-pulse {
+  animation: radarPulse 3.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-radar-pulse-delayed {
+  animation: radarPulse 3.2s cubic-bezier(0.16, 1, 0.3, 1) 1.6s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-radar-pulse,
+  .animate-radar-pulse-delayed {
+    animation: none;
+  }
+}
+
+/* Hide horizontal scrollbar on filter scrollers while keeping usability */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
