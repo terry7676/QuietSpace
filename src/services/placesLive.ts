@@ -169,6 +169,56 @@ function getLatLngFromPlaceLocation(
   return null;
 }
 
+/** Parse a "9:00 AM – 6:00 PM" style range into minutes since midnight. */
+function parseTimeToMinutes(raw: string): number | null {
+  const m = raw.trim().match(/^(\d{1,2}):(\d{2})\s*([AP]M)$/i);
+  if (!m) return null;
+  let hour = Number(m[1]);
+  const minute = Number(m[2]);
+  if (m[3].toUpperCase() === 'PM' && hour !== 12) hour += 12;
+  if (m[3].toUpperCase() === 'AM' && hour === 12) hour = 0;
+  if (hour > 23 || minute > 59) return null;
+  return hour * 60 + minute;
+}
+
+/** Work out open/closed from today's listed hours when Google gives us the
+ *  hours text but no explicit openNow flag. Handles "Open 24 hours" and
+ *  comma-separated ranges, including overnight ranges like 9 PM – 2 AM. */
+function isOpenFromTodayHours(cleanHours: string, now: Date): boolean | null {
+  if (/open\s*24\s*hours/i.test(cleanHours)) return true;
+  const ranges = cleanHours.split(',').map((s) => s.trim()).filter(Boolean);
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  let parsedAny = false;
+  for (const range of ranges) {
+    const parts = range.split(/–|—|-/).map((s) => s.trim());
+    if (parts.length !== 2) continue;
+    const start = parseTimeToMinutes(parts[0]);
+    const end = parseTimeToMinutes(parts[1]);
+    if (start === null || end === null) continue;
+    parsedAny = true;
+    if (end > start) {
+      if (nowMinutes >= start && nowMinutes < end) return true;
+    } else {
+      // Overnight range, e.g. 9:00 PM – 2:00 AM
+      if (nowMinutes >= start || nowMinutes < end) return true;
+    }
+  }
+  return parsedAny ? false : null;
+}
+
+/** A single hours fragment that ends in the small hours (e.g. "12:00–4:30 AM")
+ *  reads as if the venue is only open in the middle of the night. Google
+ *  returns that as the day's hours for some 24-hour / overnight venues, so
+ *  present it as closed with no invented reopen time instead of the
+ *  confusing "Closed · 12:00–4:30 AM". */
+function normalizeHoursLabel(isOpen: boolean, cleanHours: string): string {
+  const earlyAmOnly = /^\d{1,2}:\d{2}\s*[–—-]\s*\d{1,2}:\d{2}\s*AM$/i.test(cleanHours);
+  if (!isOpen && earlyAmOnly) {
+    return 'Closed · reopens later today — check Google Maps for hours';
+  }
+  return isOpen ? `Open · ${cleanHours}` : `Closed · ${cleanHours}`;
+}
+
 function getTodayHoursInfo(
   currentOpeningHours: unknown,
   regularOpeningHours: unknown
@@ -176,6 +226,7 @@ function getTodayHoursInfo(
   isOpen: boolean;
   hoursLabel: string;
   openLate: boolean;
+  hoursKnown: boolean;
 } {
   const currentOh =
     currentOpeningHours && typeof currentOpeningHours === 'object'
@@ -186,16 +237,11 @@ function getTodayHoursInfo(
       ? (regularOpeningHours as { openNow?: boolean; weekdayDescriptions?: string[] })
       : undefined;
 
+  // No hours data at all: open/closed is UNKNOWN. Never default to open —
+  // that was the "Open now at midnight" bug.
   if (!currentOh && !regularOh) {
-    return { isOpen: true, hoursLabel: 'Hours on Google Maps', openLate: false };
+    return { isOpen: false, hoursLabel: 'Hours unknown — check Google Maps', openLate: false, hoursKnown: false };
   }
-
-  const resolvedOpenNow =
-    typeof currentOh?.openNow === 'boolean'
-      ? currentOh.openNow
-      : typeof regularOh?.openNow === 'boolean'
-      ? regularOh.openNow
-      : true;
 
   const descriptions =
     Array.isArray(currentOh?.weekdayDescriptions) && currentOh.weekdayDescriptions.length > 0
@@ -212,16 +258,43 @@ function getTodayHoursInfo(
     const colonIdx = todayText.indexOf(':');
     const cleanHours = colonIdx >= 0 ? todayText.slice(colonIdx + 1).trim() : todayText;
     const openLate = /9:\d{2}\s*PM|10:\d{2}\s*PM|11:\d{2}\s*PM|Open 24 hours/i.test(cleanHours);
+
+    const explicitOpenNow =
+      typeof currentOh?.openNow === 'boolean'
+        ? currentOh.openNow
+        : typeof regularOh?.openNow === 'boolean'
+        ? regularOh.openNow
+        : undefined;
+
+    // No explicit flag: derive open/closed from today's hours text. If the
+    // text can't be parsed, the state is unknown — never guess open.
+    const derived = explicitOpenNow ?? isOpenFromTodayHours(cleanHours, new Date());
+    if (derived === null || derived === undefined) {
+      return { isOpen: false, hoursLabel: 'Hours unknown — check Google Maps', openLate, hoursKnown: false };
+    }
     return {
-      isOpen: resolvedOpenNow,
-      hoursLabel: resolvedOpenNow ? `Open · ${cleanHours}` : `Closed · ${cleanHours}`,
+      isOpen: derived,
+      hoursLabel: normalizeHoursLabel(derived, cleanHours),
       openLate,
+      hoursKnown: true,
     };
   }
+
+  // Hours object exists but no weekday text: trust an explicit flag only.
+  const explicitOpenNow =
+    typeof currentOh?.openNow === 'boolean'
+      ? currentOh.openNow
+      : typeof regularOh?.openNow === 'boolean'
+      ? regularOh.openNow
+      : undefined;
+  if (explicitOpenNow === undefined) {
+    return { isOpen: false, hoursLabel: 'Hours unknown — check Google Maps', openLate: false, hoursKnown: false };
+  }
   return {
-    isOpen: resolvedOpenNow,
-    hoursLabel: resolvedOpenNow ? 'Open now' : 'Currently closed',
+    isOpen: explicitOpenNow,
+    hoursLabel: explicitOpenNow ? 'Open now' : 'Currently closed',
     openLate: false,
+    hoursKnown: true,
   };
 }
 
@@ -397,6 +470,7 @@ function mapSdkOrRestPlace(
     priceRangeTag: priceInfo.priceRangeTag,
     hoursLabel: hoursInfo.hoursLabel,
     isOpen: hoursInfo.isOpen,
+    hoursKnown: hoursInfo.hoursKnown,
     openLate: hoursInfo.openLate,
     is24Hours: /24 hours/i.test(hoursInfo.hoursLabel),
     hasNaturalLight: true,
@@ -487,6 +561,33 @@ export async function fetchLiveNearbyPlaces(options: {
   const mapped = (payload.places ?? [])
     .map((p, idx) => mapSdkOrRestPlace(p, effectiveCenter, idx))
     .filter((p): p is Place => Boolean(p));
+
+  // Live venues without their own Google photo fall back to the small pool
+  // of local images — make sure no two venues in one batch share the same
+  // local file, or cards look like the same place twice.
+  const LOCAL_IMAGE_POOL = [
+    '/src/assets/images/oak_bean_cafe_1794802786857.jpg',
+    '/src/assets/images/central_library_1794802787611.jpg',
+    '/src/assets/images/the_greenhouse_1794802787714.jpg',
+    '/src/assets/images/focus_room_coworking_1794802788423.jpg',
+    '/src/assets/images/civic_reading_annex_1794802787611.jpg',
+    '/src/assets/images/station_nine_espresso_1794802786857.jpg',
+  ];
+  const usedLocalImages = new Set<string>();
+  for (const place of mapped) {
+    if (!place.imageUrl.startsWith('/src/assets/images/')) continue;
+    if (!usedLocalImages.has(place.imageUrl)) {
+      usedLocalImages.add(place.imageUrl);
+      continue;
+    }
+    const spare = LOCAL_IMAGE_POOL.find((img) => !usedLocalImages.has(img));
+    if (spare) {
+      place.imageUrl = spare;
+      usedLocalImages.add(spare);
+    }
+    // If the pool is exhausted (more venues than local images) a repeat is
+    // unavoidable — the pool covers the usual batch size.
+  }
 
   return {
     places: mapped,

@@ -21,6 +21,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 }) => {
   const [hoveredId, setHoveredId] = useState<string>(places[0]?.id ?? 'oak-bean-cafe');
   const activePreview = places.find((p) => p.id === hoveredId) ?? places[0];
+  // Hero stat is computed from the same places list Explore shows, so the
+  // count can never drift from the list again (it used to hardcode 12 while
+  // Explore listed 19).
+  const spacesWithin2Mi = places.filter((p) => p.distanceMiles <= 2).length;
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-[#0B0D10] text-[#F5F8FC]">
@@ -41,7 +45,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#AAB6C4]">
           <button
             type="button"
-            onClick={onSeeHowItWorks}
+            onClick={onExploreNearby}
             className="hover:text-[#F5F8FC] transition-colors whitespace-nowrap shrink-0"
           >
             Explore
@@ -58,7 +62,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         <div className="shrink-0">
           <button
             type="button"
-            onClick={onSeeHowItWorks}
+            onClick={onExploreNearby}
             className="min-h-[44px] rounded-xl border border-[#3A4653] bg-[#151A21] px-4 py-2 text-xs font-medium text-[#F5F8FC] transition-colors hover:border-[#49B8FF]/60 hover:bg-[#1E2530] whitespace-nowrap shrink-0"
           >
             Open dashboard
@@ -112,7 +116,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             <div className="grid grid-cols-3 gap-4 sm:gap-6">
               <div>
                 <p className="font-mono text-xl font-medium tabular-nums text-[#F5F8FC] sm:text-2xl">
-                  12
+                  {spacesWithin2Mi}
                 </p>
                 <p className="mt-0.5 text-xs text-[#AAB6C4]">Spaces within 2 mi</p>
               </div>

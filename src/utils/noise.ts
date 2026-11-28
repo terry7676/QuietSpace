@@ -55,6 +55,14 @@ export function countActiveFilters(filters: FilterState): number {
   return count;
 }
 
+/** A place counts as open only when we actually know its hours and it is
+ *  currently open. Places with unknown/missing hours (hoursKnown === false)
+ *  are never treated as open — previously they defaulted to open, so "Open
+ *  now" at midnight wrongly listed venues with no hours data at all. */
+export function isKnownOpen(place: Place): boolean {
+  return place.isOpen && place.hoursKnown !== false;
+}
+
 export function filterPlaces(
   places: Place[],
   searchQuery: string,
@@ -75,7 +83,7 @@ export function filterPlaces(
       if (place.noiseLevel !== 'Very quiet' && place.noiseLevel !== 'Quiet') return false;
     }
     if (quickFilters.includes('open_now')) {
-      if (!place.isOpen) return false;
+      if (!isKnownOpen(place)) return false;
     }
     if (quickFilters.includes('wifi')) {
       if (place.wifiQuality !== 'Excellent') return false;
@@ -119,7 +127,7 @@ export function filterPlaces(
     }
 
     // Panel filters: Availability
-    if (filters.availability.includes('Open now') && !place.isOpen) return false;
+    if (filters.availability.includes('Open now') && !isKnownOpen(place)) return false;
     if (filters.availability.includes('Open late') && !place.openLate) return false;
     if (filters.availability.includes('24 hours') && !place.is24Hours) return false;
 

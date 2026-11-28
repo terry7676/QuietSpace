@@ -109,7 +109,7 @@ export const PlaceCard: React.FC<PlaceCardProps> = ({
           </div>
 
           <div className="flex items-center justify-between gap-2 text-xs">
-            <span className={`font-medium ${place.isOpen ? 'text-[#31D6C1]' : 'text-[#FF5C64]'}`}>
+            <span className={`font-medium ${place.hoursKnown === false ? 'text-[#FFB547]' : place.isOpen ? 'text-[#31D6C1]' : 'text-[#FF5C64]'}`}>
               {place.hoursLabel}
             </span>
             <span className="font-mono font-medium tabular-nums text-[#F5F8FC]">

@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   APILoadingStatus,
   AdvancedMarker,
-  ColorScheme,
   Map as GoogleMap,
   MapCameraChangedEvent,
   useApiLoadingStatus,
@@ -29,7 +28,7 @@ import {
 import { AMBIENT_MAP_PINS } from '../data/places';
 import { computeLiveRoute, MapPolylineLike } from '../services/routesLive';
 import { LiveRouteSummary, Place, UserLocation } from '../types';
-import { getNoiseMeta } from '../utils/noise';
+import { getNoiseMeta, isKnownOpen } from '../utils/noise';
 
 type MapStyleId = 'roadmap' | 'satellite' | 'terrain';
 
@@ -384,9 +383,13 @@ const GoogleMapCanvas: React.FC<GoogleMapCanvasProps> = ({
   const hasLivePlaces = places.some((p) => p.isLivePlace);
 
   return (
+    // No mapId: the previous mapId="DEMO_MAP_ID" is a Google demo cloud style
+    // that, combined with a dark color scheme, rendered the Standard roadmap
+    // as a blank dark void with no streets or base tiles (Satellite imagery
+    // still worked, which is why only Standard looked broken). Without a
+    // mapId, Maps JS renders its default roadmap tiles. The dark chrome
+    // around the map is unchanged.
     <GoogleMap
-      mapId="DEMO_MAP_ID"
-      colorScheme={ColorScheme.DARK}
       mapTypeId={mapTypeId}
       defaultCenter={baseCenter}
       defaultZoom={DEFAULT_ZOOM}
@@ -459,25 +462,25 @@ const GoogleMapCanvas: React.FC<GoogleMapCanvasProps> = ({
                 isSelected ? 'scale-110' : 'hover:scale-105'
               }`}
             >
-              <span
-                className={`mb-1.5 inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-medium backdrop-blur-md transition-colors ${
-                  isSelected
-                    ? 'border-[#49B8FF] bg-[#151A21]/95 text-[#F5F8FC] shadow-[0_4px_16px_rgba(22,131,255,0.45)]'
-                    : 'border-[#3A4653] bg-[#151A21]/92 text-[#F5F8FC] group-hover:border-[#49B8FF]/60'
-                }`}
-              >
+              {/* Name label only on the selected pin. Every pin carried a
+                  truncated label before, so labels overlapped each other
+                  across the downtown cluster. Unselected pins show just
+                  the dot; tap one to see its name. */}
+              {isSelected && (
                 <span
-                  aria-hidden="true"
-                  className="h-2 w-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: meta.pinColor }}
-                />
-                <span className="max-w-[140px] truncate">{place.name}</span>
-                {isSelected && (
+                  className={`mb-1.5 inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-medium backdrop-blur-md transition-colors border-[#49B8FF] bg-[#151A21]/95 text-[#F5F8FC] shadow-[0_4px_16px_rgba(22,131,255,0.45)]`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: meta.pinColor }}
+                  />
+                  <span className="max-w-[220px] truncate">{place.name}</span>
                   <span className={`text-[10px] font-semibold ${meta.textClass}`}>
                     · {place.noiseLevel}
                   </span>
-                )}
-              </span>
+                </span>
+              )}
 
               <span className="relative flex items-center justify-center">
                 {isSelected && (
@@ -538,9 +541,9 @@ export const MapView: React.FC<MapViewProps> = ({
     recenter: () => void;
   } | null>(null);
 
-  const openPlacesCount = useMemo(() => places.filter((p) => p.isOpen).length, [places]);
+  const openPlacesCount = useMemo(() => places.filter(isKnownOpen).length, [places]);
   const displayedPlaces = useMemo(
-    () => (openNowOnly ? places.filter((p) => p.isOpen) : places),
+    () => (openNowOnly ? places.filter(isKnownOpen) : places),
     [places, openNowOnly]
   );
 
@@ -1152,7 +1155,11 @@ export const MapView: React.FC<MapViewProps> = ({
                     <span aria-hidden="true">·</span>
                     <span
                       className={`font-medium ${
-                        selectedPlace.isOpen ? 'text-[#31D6C1]' : 'text-[#FF5C64]'
+                        selectedPlace.hoursKnown === false
+                          ? 'text-[#FFB547]'
+                          : selectedPlace.isOpen
+                          ? 'text-[#31D6C1]'
+                          : 'text-[#FF5C64]'
                       }`}
                     >
                       {selectedPlace.hoursLabel}

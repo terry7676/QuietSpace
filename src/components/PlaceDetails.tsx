@@ -295,7 +295,9 @@ export const PlaceDetails: React.FC<PlaceDetailsProps> = ({
                   <p
                     className={`mt-2.5 text-sm font-medium ${
                       item.label === 'Hours'
-                        ? place.isOpen
+                        ? place.hoursKnown === false
+                          ? 'text-[#FFB547]'
+                          : place.isOpen
                           ? 'text-[#31D6C1]'
                           : 'text-[#FF5C64]'
                         : 'text-[#F5F8FC]'

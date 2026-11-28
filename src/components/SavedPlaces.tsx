@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowUpDown, Bookmark, Clock, Compass, Star, Volume2 } from 'lucide-react';
 import { Place, SortOption } from '../types';
-import { getNoiseMeta } from '../utils/noise';
+import { getNoiseMeta, isKnownOpen } from '../utils/noise';
 import { PlaceImage } from './PlaceImage';
 
 interface SavedPlacesProps {
@@ -33,9 +33,9 @@ export const SavedPlaces: React.FC<SavedPlacesProps> = ({
 
   const isOpenNow = openNowOnly ?? localOpenNow;
   const handleToggleOpen = onToggleOpenNow ?? (() => setLocalOpenNow((prev) => !prev));
-  const openCount = savedPlaces.filter((p) => p.isOpen).length;
+  const openCount = savedPlaces.filter(isKnownOpen).length;
 
-  const visiblePlaces = isOpenNow ? savedPlaces.filter((p) => p.isOpen) : savedPlaces;
+  const visiblePlaces = isOpenNow ? savedPlaces.filter(isKnownOpen) : savedPlaces;
 
   const sortedPlaces = [...visiblePlaces].sort((a, b) => {
     switch (sortBy) {
@@ -234,7 +234,11 @@ export const SavedPlaces: React.FC<SavedPlacesProps> = ({
 
                   <div
                     className={`mt-4 border-t border-[#3A4653]/50 pt-3 text-xs font-medium ${
-                      place.isOpen ? 'text-[#31D6C1]' : 'text-[#FF5C64]'
+                      place.hoursKnown === false
+                        ? 'text-[#FFB547]'
+                        : place.isOpen
+                        ? 'text-[#31D6C1]'
+                        : 'text-[#FF5C64]'
                     }`}
                   >
                     {place.hoursLabel}

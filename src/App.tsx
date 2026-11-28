@@ -6,6 +6,7 @@ import { ConciergeChat } from './components/ConciergeChat';
 import { DirectionsModal } from './components/DirectionsModal';
 import { ExploreDashboard } from './components/ExploreDashboard';
 import { FilterPanel } from './components/FilterPanel';
+import { HowItWorksModal } from './components/HowItWorksModal';
 import { Logo } from './components/Logo';
 import { MapView } from './components/MapView';
 import { Navigation } from './components/Navigation';
@@ -148,6 +149,7 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [quickFilters, setQuickFilters] = useState<QuickFilterKey[]>([]);
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
+  const [isHowItWorksOpen, setIsHowItWorksOpen] = useState<boolean>(false);
   const [isDirectionsOpen, setIsDirectionsOpen] = useState<boolean>(false);
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -499,8 +501,19 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
 
   const basePlaces: Place[] = useMemo(() => {
     const active = livePlaces.length > 0 ? livePlaces : sampleFallbackPlaces;
-    basePlacesRef.current = active;
-    return active;
+    // Curated places (including the seeded saved spots, Oak & Bean Café and
+    // Haggard Central Library) must also appear in Explore. Previously the
+    // live list replaced them, so Saved showed places Explore never listed.
+    // Merge them in, de-duplicated by id and by name in case Google returns
+    // the same venue under a live id.
+    const seenIds = new Set(active.map((p) => p.id));
+    const seenNames = new Set(active.map((p) => p.name.trim().toLowerCase()));
+    const curatedExtras = INITIAL_PLACES.filter(
+      (p) => !seenIds.has(p.id) && !seenNames.has(p.name.trim().toLowerCase())
+    );
+    const merged = [...active, ...curatedExtras];
+    basePlacesRef.current = merged;
+    return merged;
   }, [livePlaces, sampleFallbackPlaces]);
 
   // Merge server community statuses & real-time check-ins into basePlaces
@@ -773,9 +786,18 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
           places={places}
           onExploreNearby={handleExploreNearbyAction}
           onPersonalize={() => setPage('onboarding')}
-          onSeeHowItWorks={() => setPage('explore')}
+          onSeeHowItWorks={() => setIsHowItWorksOpen(true)}
           onSelectPlace={(id) => handleOpenPlaceDetails(id, 'explore')}
         />
+        {isHowItWorksOpen && (
+          <HowItWorksModal
+            onClose={() => setIsHowItWorksOpen(false)}
+            onExploreNearby={() => {
+              setIsHowItWorksOpen(false);
+              handleExploreNearbyAction();
+            }}
+          />
+        )}
         <Toast message={toastMessage} />
       </>
     );

@@ -53,6 +53,9 @@ export interface Place {
   priceRangeTag: 'Free' | 'Under $10' | '$10–$25';
   hoursLabel: string;
   isOpen: boolean;
+  /** False when Google returned no opening-hours data at all — open/closed is
+   *  unknown, so the place must never count as "open now". */
+  hoursKnown?: boolean;
   openLate: boolean;
   is24Hours: boolean;
   hasNaturalLight: boolean;

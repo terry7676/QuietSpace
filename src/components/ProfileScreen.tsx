@@ -74,6 +74,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 <PlaceImage
                   src={USER_PROFILE.avatarUrl}
                   alt={USER_PROFILE.name}
+                  eager
                   className="h-full w-full"
                 />
               </div>
