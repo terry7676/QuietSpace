@@ -13,6 +13,7 @@ import { Navigation } from './components/Navigation';
 import { OnboardingScreen } from './components/OnboardingScreen';
 import { PlaceDetails } from './components/PlaceDetails';
 import { ProfileScreen } from './components/ProfileScreen';
+import { RideOptionsModal } from './components/RideOptionsModal';
 import {
   QuietAlertNotification,
   QuietAlertPayload,
@@ -151,6 +152,7 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
   const [isHowItWorksOpen, setIsHowItWorksOpen] = useState<boolean>(false);
   const [isDirectionsOpen, setIsDirectionsOpen] = useState<boolean>(false);
+  const [isRideOpen, setIsRideOpen] = useState<boolean>(false);
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -921,6 +923,10 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
                   onToggleOpenNow={handleToggleOpenNow}
                   onSelectPin={(id) => setSelectedPlaceId(id)}
                   onViewDetails={(id) => handleOpenPlaceDetails(id, 'map')}
+                  onGetRide={(id) => {
+                    setSelectedPlaceId(id);
+                    setIsRideOpen(true);
+                  }}
                 />
               )}
 
@@ -931,6 +937,7 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
                   onBack={() => setPage(returnPage)}
                   onToggleSave={handleToggleSave}
                   onGetDirections={() => setIsDirectionsOpen(true)}
+                  onGetRide={() => setIsRideOpen(true)}
                   onOpenCheckIn={() => setPage('checkin')}
                   onAskConcierge={(placeName) =>
                     handleOpenConcierge(
@@ -1035,6 +1042,16 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
             userLocation={userLocation}
             hasMapsProvider={hasMapsProvider}
             onClose={() => setIsDirectionsOpen(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {isRideOpen && selectedPlace && (
+          <RideOptionsModal
+            place={selectedPlace}
+            userLocation={userLocation}
+            onClose={() => setIsRideOpen(false)}
           />
         )}
       </AnimatePresence>

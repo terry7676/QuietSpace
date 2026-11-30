@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
+  Car,
   Check,
   Clock,
   Coffee,
@@ -32,6 +33,7 @@ interface PlaceDetailsProps {
   onBack: () => void;
   onToggleSave: (placeId: string) => void;
   onGetDirections: () => void;
+  onGetRide: () => void;
   onOpenCheckIn: () => void;
   onAskConcierge?: (placeName: string) => void;
 }
@@ -42,6 +44,7 @@ export const PlaceDetails: React.FC<PlaceDetailsProps> = ({
   onBack,
   onToggleSave,
   onGetDirections,
+  onGetRide,
   onOpenCheckIn,
   onAskConcierge,
 }) => {
@@ -264,6 +267,15 @@ export const PlaceDetails: React.FC<PlaceDetailsProps> = ({
                 )}
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={onGetRide}
+              className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-[#3A4653] bg-[#151A21] px-4 py-2.5 text-sm font-medium text-[#F5F8FC] transition-colors hover:border-[#49B8FF]/60"
+            >
+              <Car className="h-4 w-4 text-[#49B8FF]" aria-hidden="true" />
+              <span>Get a ride</span>
+            </button>
 
             <button
               type="button"

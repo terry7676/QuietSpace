@@ -52,6 +52,7 @@ interface MapViewProps {
   onToggleOpenNow: () => void;
   onSelectPin: (placeId: string) => void;
   onViewDetails: (placeId: string) => void;
+  onGetRide: (placeId: string) => void;
 }
 
 type LatLngLiteral = {
@@ -525,6 +526,7 @@ export const MapView: React.FC<MapViewProps> = ({
   onToggleOpenNow,
   onSelectPin,
   onViewDetails,
+  onGetRide,
 }) => {
   const [mapTypeId, setMapTypeId] = useState<MapStyleId>('roadmap');
   const [showTraffic, setShowTraffic] = useState<boolean>(false);
@@ -1167,14 +1169,24 @@ export const MapView: React.FC<MapViewProps> = ({
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onViewDetails(selectedPlace.id)}
-                  className="electric-cta inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-[#F5F8FC] transition-transform active:scale-[0.98] whitespace-nowrap shrink-0"
-                >
-                  <span>View details</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </button>
+                <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
+                  <button
+                    type="button"
+                    onClick={() => onViewDetails(selectedPlace.id)}
+                    className="electric-cta inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-[#F5F8FC] transition-transform active:scale-[0.98] whitespace-nowrap shrink-0"
+                  >
+                    <span>View details</span>
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onGetRide(selectedPlace.id)}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#3A4653] bg-[#151A21] px-4 py-2.5 text-sm font-medium text-[#F5F8FC] transition-colors hover:border-[#49B8FF]/60 whitespace-nowrap shrink-0"
+                  >
+                    <Car className="h-4 w-4 text-[#49B8FF]" aria-hidden="true" />
+                    <span>Get a ride</span>
+                  </button>
+                </div>
               </div>
             </div>
           )
