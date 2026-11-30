@@ -104,6 +104,22 @@ export interface CheckInReport {
   createdAt: string;
 }
 
+/** A community member offering a seat in their car to a place. Riders join
+ *  by taking a seat; the driver and riders sort out the meetup themselves. */
+export interface CommunityRideOffer {
+  id: string;
+  placeId: string;
+  placeName?: string;
+  driverName: string;
+  departsAt: string;
+  seatsTotal: number;
+  seatsTaken: number;
+  riders: string[];
+  pickupArea: string;
+  note: string;
+  createdAt: string;
+}
+
 export interface CommunityPlaceStatus {
   placeId: string;
   placeName?: string;
@@ -141,6 +157,14 @@ export type WsCommunityEvent =
       checkIn: CheckInReport;
       placeStatus: CommunityPlaceStatus;
       quietShiftAlert?: QuietShiftBroadcast;
+    }
+  | {
+      type: 'ride:created';
+      ride: CommunityRideOffer;
+    }
+  | {
+      type: 'ride:joined';
+      ride: CommunityRideOffer;
     };
 
 export type GeolocationStatus =

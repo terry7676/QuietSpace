@@ -23,6 +23,7 @@ import {
 import { GroundingResponse, Place } from '../types';
 import { fetchPlaceBriefing } from '../services/geminiApi';
 import { getNoiseMeta } from '../utils/noise';
+import { CommunityRides } from './CommunityRides';
 import { GroundingSources } from './GroundingSources';
 import { MarkdownText } from './MarkdownText';
 import { PlaceImage } from './PlaceImage';
@@ -451,6 +452,9 @@ export const PlaceDetails: React.FC<PlaceDetailsProps> = ({
             ))}
           </div>
         </section>
+
+        {/* Community Rides */}
+        <CommunityRides place={place} />
       </div>
     </div>
   );

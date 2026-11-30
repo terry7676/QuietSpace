@@ -28,6 +28,20 @@ interface CheckInRecord {
   createdAt: string;
 }
 
+interface RideOfferRecord {
+  id: string;
+  placeId: string;
+  placeName?: string;
+  driverName: string;
+  departsAt: string;
+  seatsTotal: number;
+  seatsTaken: number;
+  riders: string[];
+  pickupArea: string;
+  note: string;
+  createdAt: string;
+}
+
 interface CommunityPlaceStatus {
   placeId: string;
   placeName?: string;
@@ -52,6 +66,7 @@ interface QuietShiftBroadcast {
 interface CommunityDatabase {
   checkIns: CheckInRecord[];
   placeStatuses: Record<string, CommunityPlaceStatus>;
+  rides: RideOfferRecord[];
 }
 
 const DEFAULT_BASE_NOISE: Record<string, { name: string; noise: NoiseStatus }> = {
@@ -77,12 +92,13 @@ function loadCommunityDb(): CommunityDatabase {
           parsed.placeStatuses && typeof parsed.placeStatuses === 'object'
             ? parsed.placeStatuses
             : {},
+        rides: Array.isArray(parsed.rides) ? parsed.rides : [],
       };
     }
   } catch (err) {
     console.warn('Could not load community DB, starting fresh:', err);
   }
-  return { checkIns: [], placeStatuses: {} };
+  return { checkIns: [], placeStatuses: {}, rides: [] };
 }
 
 function saveCommunityDb(db: CommunityDatabase): void {
@@ -468,6 +484,114 @@ async function startServer() {
       placeStatus: updatedStatus,
       quietShiftAlert,
     });
+  });
+
+  // Community ride offers: members heading to a place offer a seat, and
+  // others going the same way join by taking one. Stored in the same
+  // community DB as check-ins (resets if the service restarts).
+  app.get('/api/community/rides', (req, res) => {
+    const placeId =
+      typeof req.query.placeId === 'string' ? req.query.placeId.trim() : '';
+    const cutoff = Date.now() - 30 * 60 * 1000;
+    const rides = communityDb.rides
+      .filter(
+        (r) =>
+          (!placeId || r.placeId === placeId) &&
+          new Date(r.departsAt).getTime() >= cutoff
+      )
+      .sort(
+        (a, b) =>
+          new Date(a.departsAt).getTime() - new Date(b.departsAt).getTime()
+      )
+      .slice(0, 50);
+    res.json({ rides });
+  });
+
+  app.post('/api/community/rides', (req, res) => {
+    const body = req.body as {
+      placeId?: string;
+      placeName?: string;
+      driverName?: string;
+      departsAt?: string;
+      seatsTotal?: number;
+      pickupArea?: string;
+      note?: string;
+    };
+
+    const placeId = (body.placeId || '').trim();
+    const pickupArea =
+      typeof body.pickupArea === 'string'
+        ? body.pickupArea.trim().slice(0, 80)
+        : '';
+    const departsMs =
+      typeof body.departsAt === 'string' ? Date.parse(body.departsAt) : NaN;
+    const seatsTotal = Math.floor(Number(body.seatsTotal));
+    if (
+      !placeId ||
+      !pickupArea ||
+      !Number.isFinite(departsMs) ||
+      departsMs < Date.now() - 60 * 1000 ||
+      !Number.isInteger(seatsTotal) ||
+      seatsTotal < 1 ||
+      seatsTotal > 8
+    ) {
+      res.status(400).json({
+        error:
+          'Valid place, pickup area, future departure time, and 1–8 seats are required.',
+      });
+      return;
+    }
+
+    const driverName =
+      typeof body.driverName === 'string' && body.driverName.trim()
+        ? body.driverName.trim().slice(0, 48)
+        : 'Alex Morgan';
+    const note =
+      typeof body.note === 'string' ? body.note.trim().slice(0, 200) : '';
+
+    const ride: RideOfferRecord = {
+      id: `ride-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      placeId,
+      placeName:
+        typeof body.placeName === 'string' ? body.placeName.trim() : undefined,
+      driverName,
+      departsAt: new Date(departsMs).toISOString(),
+      seatsTotal,
+      seatsTaken: 0,
+      riders: [],
+      pickupArea,
+      note,
+      createdAt: new Date().toISOString(),
+    };
+
+    communityDb.rides = [ride, ...communityDb.rides].slice(0, 200);
+    saveCommunityDb(communityDb);
+    broadcastWs({ type: 'ride:created', ride });
+    res.status(201).json({ ride });
+  });
+
+  app.post('/api/community/rides/:id/join', (req, res) => {
+    const ride = communityDb.rides.find((r) => r.id === req.params.id);
+    if (!ride) {
+      res.status(404).json({ error: 'Ride not found.' });
+      return;
+    }
+    if (ride.seatsTaken >= ride.seatsTotal) {
+      res.status(409).json({ error: 'This ride is full.' });
+      return;
+    }
+
+    const body = req.body as { riderName?: string };
+    const riderName =
+      typeof body.riderName === 'string' && body.riderName.trim()
+        ? body.riderName.trim().slice(0, 48)
+        : 'Alex Morgan';
+
+    ride.seatsTaken += 1;
+    ride.riders = [...ride.riders, riderName].slice(0, ride.seatsTotal);
+    saveCommunityDb(communityDb);
+    broadcastWs({ type: 'ride:joined', ride });
+    res.json({ ride });
   });
 
   app.post('/api/community/broadcast-shift', (req, res) => {
