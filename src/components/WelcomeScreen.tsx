@@ -87,7 +87,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               Find your focus zone.
             </h1>
             <p className="max-w-lg text-base leading-relaxed text-[#AAB6C4] sm:text-lg">
-              Discover quiet places to work, study, and think clearly.
+              QuietSpace finds quiet cafés, libraries, and coworking spots
+              near you, with live noise levels, open hours, and directions —
+              plus rides and community check-ins, so you know what it&apos;s
+              like before you go.
             </p>
           </div>
 

@@ -1,7 +1,8 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Car, ExternalLink, MapPin, Navigation, X } from 'lucide-react';
+import { Car, Clock, ExternalLink, MapPin, Navigation, X } from 'lucide-react';
 import { Place, UserLocation } from '../types';
+import { getPlaceMapsUrl } from '../utils/placeLinks';
 
 interface RideOptionsModalProps {
   place: Place;
@@ -61,6 +62,7 @@ export const RideOptionsModal: React.FC<RideOptionsModalProps> = ({
   userLocation,
   onClose,
 }) => {
+  const mapsUrl = getPlaceMapsUrl(place);
   const options = [
     {
       name: 'Uber',
@@ -135,6 +137,47 @@ export const RideOptionsModal: React.FC<RideOptionsModalProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Open status first — nobody without a car should ride out to a
+              place only to find it closed. */}
+          {place.hoursKnown === false ? (
+            <p className="flex items-start gap-2 rounded-xl border border-[#FFB547]/50 bg-[#FFB547]/10 px-3.5 py-2.5 text-xs leading-relaxed text-[#FFB547]">
+              <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                Hours unknown —{' '}
+                <a
+                  href={mapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold underline"
+                >
+                  check Google Maps
+                </a>{' '}
+                before you go.
+              </span>
+            </p>
+          ) : !place.isOpen ? (
+            <p className="flex items-start gap-2 rounded-xl border border-[#FF5C64]/50 bg-[#FF5C64]/10 px-3.5 py-2.5 text-xs leading-relaxed text-[#FF5C64]">
+              <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                Closed right now —{' '}
+                <a
+                  href={mapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold underline"
+                >
+                  check hours on Google Maps
+                </a>{' '}
+                before you ride.
+              </span>
+            </p>
+          ) : (
+            <p className="flex items-start gap-2 rounded-xl border border-[#31D6C1]/50 bg-[#31D6C1]/10 px-3.5 py-2.5 text-xs leading-relaxed text-[#31D6C1]">
+              <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{place.hoursLabel}</span>
+            </p>
+          )}
 
           <div className="space-y-2.5">
             {options.map((option) => (

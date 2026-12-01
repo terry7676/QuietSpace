@@ -13,6 +13,7 @@ import {
   MapPin,
   MessageSquareText,
   Navigation,
+  Phone,
   Radio,
   Star,
   Sun,
@@ -27,6 +28,7 @@ import { CommunityRides } from './CommunityRides';
 import { GroundingSources } from './GroundingSources';
 import { MarkdownText } from './MarkdownText';
 import { PlaceImage } from './PlaceImage';
+import { getPlaceMapsUrl } from '../utils/placeLinks';
 
 interface PlaceDetailsProps {
   place: Place;
@@ -50,6 +52,7 @@ export const PlaceDetails: React.FC<PlaceDetailsProps> = ({
   onAskConcierge,
 }) => {
   const noiseMeta = getNoiseMeta(place.noiseLevel);
+  const mapsUrl = getPlaceMapsUrl(place);
   const [liveBriefing, setLiveBriefing] = useState<GroundingResponse | null>(null);
   const [briefingMode, setBriefingMode] = useState<'search' | 'maps' | null>(null);
   const [briefingError, setBriefingError] = useState<string | null>(null);
@@ -161,23 +164,42 @@ export const PlaceDetails: React.FC<PlaceDetailsProps> = ({
             </span>
             <span aria-hidden="true">·</span>
             <span className={`font-medium ${noiseMeta.textClass}`}>{place.noiseLevel}</span>
-            {place.googleMapsUri && (
-              <>
-                <span aria-hidden="true">·</span>
-                <a
-                  href={place.googleMapsUri}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[#49B8FF] hover:underline"
-                >
-                  <span>Google Maps</span>
-                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                </a>
-              </>
-            )}
+            <span aria-hidden="true">·</span>
+            <span
+              className={`font-medium ${
+                place.hoursKnown === false
+                  ? 'text-[#FFB547]'
+                  : place.isOpen
+                  ? 'text-[#31D6C1]'
+                  : 'text-[#FF5C64]'
+              }`}
+            >
+              {place.hoursLabel}
+            </span>
+            <span aria-hidden="true">·</span>
+            <a
+              href={mapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#49B8FF] hover:underline"
+            >
+              <span>Google Maps</span>
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
           </div>
           {place.address && (
             <p className="mt-1.5 text-xs text-[#AAB6C4] line-clamp-1">{place.address}</p>
+          )}
+          {place.phoneNumber && (
+            <p className="mt-1.5 text-xs">
+              <a
+                href={`tel:${place.phoneNumber.replace(/[^+\d]/g, '')}`}
+                className="inline-flex items-center gap-1.5 font-medium text-[#49B8FF] hover:underline"
+              >
+                <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Call {place.phoneNumber}</span>
+              </a>
+            </p>
           )}
           {place.photoAttributions && place.photoAttributions.length > 0 && (
             <p className="mt-1 text-[10px] text-[#AAB6C4]/80">
@@ -318,6 +340,17 @@ export const PlaceDetails: React.FC<PlaceDetailsProps> = ({
                   >
                     {item.value}
                   </p>
+                  {item.label === 'Hours' && (
+                    <a
+                      href={mapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-[#49B8FF] hover:underline"
+                    >
+                      <span>See hours on Google Maps</span>
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  )}
                 </div>
               );
             })}

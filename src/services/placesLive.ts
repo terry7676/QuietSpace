@@ -488,6 +488,14 @@ function mapSdkOrRestPlace(
         : typeof raw.googleMapsUri === 'string'
         ? raw.googleMapsUri
         : undefined,
+    phoneNumber:
+      typeof raw.nationalPhoneNumber === 'string' &&
+      raw.nationalPhoneNumber.trim()
+        ? raw.nationalPhoneNumber.trim()
+        : typeof raw.internationalPhoneNumber === 'string' &&
+          raw.internationalPhoneNumber.trim()
+        ? raw.internationalPhoneNumber.trim()
+        : undefined,
     photoAttributions: photoAttributions.length > 0 ? photoAttributions : undefined,
     imageUrl,
     mapCoords: { x, y },

@@ -775,6 +775,7 @@ async function startServer() {
         'places.primaryType',
         'places.primaryTypeDisplayName',
         'places.googleMapsUri',
+        'places.nationalPhoneNumber',
         'places.editorialSummary',
         'places.reviews',
         'places.photos',

@@ -70,6 +70,7 @@ export interface Place {
   reportCount?: number;
   isLivePlace?: boolean;
   googleMapsUri?: string;
+  phoneNumber?: string;
   photoAttributions?: PlacePhotoAttribution[];
   imageUrl: string;
   mapCoords: { x: number; y: number };
