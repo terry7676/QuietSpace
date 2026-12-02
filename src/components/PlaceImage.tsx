@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Compass } from 'lucide-react';
 
 interface PlaceImageProps {
@@ -17,11 +17,40 @@ export const PlaceImage: React.FC<PlaceImageProps> = ({
 }) => {
   const [hasError, setHasError] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
+  // A single failed load used to stick on the fallback forever — one slow
+  // or dropped request left the photo blank for the whole visit. Retry once
+  // with a cache-busting URL before giving up.
+  const [attempt, setAttempt] = useState(0);
+  const retryTimer = useRef<number | null>(null);
 
   useEffect(() => {
     setHasError(false);
     setIsLoaded(false);
+    setAttempt(0);
+    return () => {
+      if (retryTimer.current !== null) {
+        window.clearTimeout(retryTimer.current);
+        retryTimer.current = null;
+      }
+    };
   }, [src]);
+
+  const effectiveSrc =
+    attempt === 0
+      ? src
+      : `${src}${src.includes('?') ? '&' : '?'}retry=1`;
+
+  const handleError = () => {
+    if (attempt === 0 && retryTimer.current === null) {
+      retryTimer.current = window.setTimeout(() => {
+        retryTimer.current = null;
+        setAttempt(1);
+        setIsLoaded(false);
+      }, 800);
+    } else {
+      setHasError(true);
+    }
+  };
 
   if (hasError || !src) {
     return (
@@ -63,13 +92,14 @@ export const PlaceImage: React.FC<PlaceImageProps> = ({
         </span>
       )}
       <img
-        src={src}
+        src={effectiveSrc}
         alt={alt}
         loading={eager ? 'eager' : 'lazy'}
+        fetchPriority={eager ? 'high' : undefined}
         decoding="async"
         referrerPolicy="no-referrer"
         onLoad={() => setIsLoaded(true)}
-        onError={() => setHasError(true)}
+        onError={handleError}
         className={`h-full w-full object-cover transition-opacity duration-300 ${
           isLoaded ? 'opacity-100' : 'opacity-0'
         }`}

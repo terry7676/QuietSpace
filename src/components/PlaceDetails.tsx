@@ -107,6 +107,7 @@ export const PlaceDetails: React.FC<PlaceDetailsProps> = ({
         <PlaceImage
           src={place.imageUrl}
           alt={place.name}
+          eager
           className="h-full w-full"
         />
         <div
