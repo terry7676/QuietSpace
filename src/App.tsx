@@ -28,6 +28,24 @@ import {
   submitCommunityCheckIn,
   triggerServerQuietShift,
 } from './services/communityRealtime';
+import {
+  auth,
+  googleProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  User,
+} from './firebase';
+import {
+  createFirestoreCheckIn,
+  ensureAndLoadUserProfile,
+  removeSavedPlaceFromFirestore,
+  savePlaceToFirestore,
+  subscribeCommunityCheckIns,
+  subscribeSavedPlaces,
+  subscribeUserProfile,
+  updateUserProfileSettings,
+} from './services/firebaseSync';
 import { fetchLiveNearbyPlaces, getCuratedHoursInfo } from './services/placesLive';
 import {
   ChatGroundingMode,
@@ -147,6 +165,14 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
   const [quietAlert, setQuietAlert] = useState<QuietAlertPayload | null>(null);
   const [lastQuietAlertPlaceName, setLastQuietAlertPlaceName] = useState<string | null>(null);
 
+  // Firebase Auth & Firestore Cloud Sync state
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [cloudSyncActive, setCloudSyncActive] = useState<boolean>(false);
+  const [firestoreSavedPlaces, setFirestoreSavedPlaces] = useState<Place[]>([]);
+  const [firestoreCheckIns, setFirestoreCheckIns] = useState<CheckInReport[]>([]);
+
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [quickFilters, setQuickFilters] = useState<QuickFilterKey[]>([]);
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
@@ -160,10 +186,26 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
   const alertTimerRef = useRef<number | null>(null);
   const quietAlertsEnabledRef = useRef<boolean>(quietAlertsEnabled);
   const basePlacesRef = useRef<Place[]>(INITIAL_PLACES);
+  const prefsRef = useRef<string[]>(preferences);
+  const savedIdsRef = useRef<string[]>(savedIds);
+  const togglesRef = useRef({ notificationsEnabled, quietAlertsEnabled, locationEnabled });
+  const seededInitialBookmarksRef = useRef<string | null>(null);
 
   useEffect(() => {
     quietAlertsEnabledRef.current = quietAlertsEnabled;
   }, [quietAlertsEnabled]);
+
+  useEffect(() => {
+    prefsRef.current = preferences;
+  }, [preferences]);
+
+  useEffect(() => {
+    savedIdsRef.current = savedIds;
+  }, [savedIds]);
+
+  useEffect(() => {
+    togglesRef.current = { notificationsEnabled, quietAlertsEnabled, locationEnabled };
+  }, [notificationsEnabled, quietAlertsEnabled, locationEnabled]);
 
   useEffect(() => {
     const onQuotaExceeded = () => setMapsQuotaExceeded(true);
@@ -259,6 +301,144 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
       setToastMessage(null);
     }, 2800);
   }, []);
+
+  const handleCloudSyncError = useCallback(
+    (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('Quota exceeded')) {
+        showToast('Firestore daily free-tier quota exceeded. It will reset tomorrow.');
+      } else {
+        showToast('Cloud sync failed. Changes remain saved locally.');
+      }
+    },
+    [showToast]
+  );
+
+  // Firebase Auth listener
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+      if (!user) {
+        setCloudSyncActive(false);
+        setFirestoreSavedPlaces([]);
+        setFirestoreCheckIns([]);
+        seededInitialBookmarksRef.current = null;
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Attach Firestore onSnapshot listeners ONLY when authReady && firebaseUser
+  useEffect(() => {
+    if (!authReady || !firebaseUser) return;
+
+    let cancelled = false;
+    let unsubProfile: (() => void) | null = null;
+    let unsubSaved: (() => void) | null = null;
+    let unsubCheckIns: (() => void) | null = null;
+
+    const initCloudSync = async () => {
+      try {
+        const profile = await ensureAndLoadUserProfile(firebaseUser, {
+          preferences: prefsRef.current,
+          notificationsEnabled: togglesRef.current.notificationsEnabled,
+          quietAlertsEnabled: togglesRef.current.quietAlertsEnabled,
+          locationEnabled: togglesRef.current.locationEnabled,
+        });
+
+        if (cancelled) return;
+
+        setPreferences(profile.preferences);
+        setNotificationsEnabled(profile.notificationsEnabled);
+        setQuietAlertsEnabled(profile.quietAlertsEnabled);
+        setLocationEnabled(profile.locationEnabled);
+        setCloudSyncActive(true);
+
+        unsubProfile = subscribeUserProfile(firebaseUser.uid, (nextProfile) => {
+          setPreferences(nextProfile.preferences);
+          setNotificationsEnabled(nextProfile.notificationsEnabled);
+          setQuietAlertsEnabled(nextProfile.quietAlertsEnabled);
+          setLocationEnabled(nextProfile.locationEnabled);
+        });
+
+        unsubSaved = subscribeSavedPlaces(firebaseUser.uid, (cloudPlaces) => {
+          if (
+            cloudPlaces.length === 0 &&
+            seededInitialBookmarksRef.current !== firebaseUser.uid &&
+            savedIdsRef.current.length > 0
+          ) {
+            seededInitialBookmarksRef.current = firebaseUser.uid;
+            const candidates = [...basePlacesRef.current, ...INITIAL_PLACES];
+            for (const id of savedIdsRef.current) {
+              const target = candidates.find((p) => p.id === id);
+              if (target) {
+                void savePlaceToFirestore(firebaseUser.uid, target).catch(handleCloudSyncError);
+              }
+            }
+            return;
+          }
+
+          seededInitialBookmarksRef.current = firebaseUser.uid;
+          setFirestoreSavedPlaces(cloudPlaces);
+          setSavedIds(cloudPlaces.map((p) => p.id));
+        });
+
+        unsubCheckIns = subscribeCommunityCheckIns((cloudReports) => {
+          setFirestoreCheckIns(cloudReports);
+        });
+      } catch (err) {
+        if (!cancelled) {
+          handleCloudSyncError(err);
+        }
+      }
+    };
+
+    void initCloudSync();
+
+    return () => {
+      cancelled = true;
+      unsubProfile?.();
+      unsubSaved?.();
+      unsubCheckIns?.();
+    };
+  }, [authReady, firebaseUser, handleCloudSyncError]);
+
+  const handleSignInWithGoogle = useCallback(async () => {
+    if (authBusy) return;
+    setAuthBusy(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+      showToast('Signed in with Google. Cloud sync active.');
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: string }).code)
+          : '';
+      if (code === 'auth/popup-closed-by-user') {
+        // User dismissed sign-in popup intentionally
+      } else if (code === 'auth/popup-blocked') {
+        showToast('Popup blocked. Please allow popups to sign in with Google.');
+      } else {
+        showToast(err instanceof Error ? err.message : 'Unable to sign in with Google.');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [authBusy, showToast]);
+
+  const handleSignOut = useCallback(async () => {
+    if (authBusy) return;
+    setAuthBusy(true);
+    try {
+      await signOut(auth);
+      showToast('Signed out. Local mode active.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to sign out right now.');
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [authBusy, showToast]);
 
   const triggerQuietAlertBanner = useCallback((alertPlace: Place) => {
     setQuietAlert({
@@ -518,6 +698,19 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
     return merged;
   }, [livePlaces, sampleFallbackPlaces]);
 
+  const mergedCheckIns = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: CheckInReport[] = [];
+    for (const report of [...checkIns, ...firestoreCheckIns]) {
+      if (!seen.has(report.id)) {
+        seen.add(report.id);
+        combined.push(report);
+      }
+    }
+    combined.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    return combined;
+  }, [checkIns, firestoreCheckIns]);
+
   // Curated places carry a daily hours range; evaluate open/closed against
   // the current time (refreshed by the 30s nowTick) instead of trusting the
   // hardcoded isOpen in the data — otherwise "Open now" at 3 AM lists cafés
@@ -531,7 +724,7 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
   // Merge server community statuses & real-time check-ins into basePlaces
   const places: Place[] = useMemo(() => {
     return basePlaces.map((base) => {
-      const placeReports = checkIns.filter((c) => c.placeId === base.id);
+      const placeReports = mergedCheckIns.filter((c) => c.placeId === base.id);
       const status = communityStatuses[base.id];
       const latestReport = placeReports[0];
 
@@ -577,7 +770,7 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
         reviews: [...addedReviews, ...base.reviews],
       };
     }).map(withCurrentHours);
-  }, [basePlaces, checkIns, communityStatuses, nowTick]);
+  }, [basePlaces, mergedCheckIns, communityStatuses, nowTick]);
 
   // Ensure selectedPlaceId always points to an existing venue when live places replace curated ones
   useEffect(() => {
@@ -607,16 +800,24 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
 
   const handleToggleNotifications = () => {
     const next = !notificationsEnabled;
+    const nextQuiet = !next && quietAlertsEnabled ? false : quietAlertsEnabled;
     setNotificationsEnabled(next);
     if (!next && quietAlertsEnabled) {
       setQuietAlertsEnabled(false);
       setQuietAlert(null);
+    }
+    if (firebaseUser) {
+      void updateUserProfileSettings(firebaseUser.uid, {
+        notificationsEnabled: next,
+        quietAlertsEnabled: nextQuiet,
+      }).catch(handleCloudSyncError);
     }
     showToast(next ? 'Notifications enabled.' : 'Notifications paused.');
   };
 
   const handleToggleQuietAlerts = () => {
     const next = !quietAlertsEnabled;
+    const nextNotifications = next && !notificationsEnabled ? true : notificationsEnabled;
     setQuietAlertsEnabled(next);
 
     if (next) {
@@ -637,6 +838,13 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
       setQuietAlert(null);
       showToast('Quiet space alerts paused.');
     }
+
+    if (firebaseUser) {
+      void updateUserProfileSettings(firebaseUser.uid, {
+        quietAlertsEnabled: next,
+        notificationsEnabled: nextNotifications,
+      }).catch(handleCloudSyncError);
+    }
   };
 
   const filteredPlaces = useMemo(
@@ -646,9 +854,21 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
 
   const allKnownPlaces = useMemo(() => {
     const seen = new Set(places.map((p) => p.id));
-    const extras = INITIAL_PLACES.filter((p) => !seen.has(p.id)).map(withCurrentHours);
-    return [...places, ...extras];
-  }, [places, nowTick]);
+    const merged = [...places];
+    for (const cloudPlace of firestoreSavedPlaces) {
+      if (!seen.has(cloudPlace.id)) {
+        seen.add(cloudPlace.id);
+        merged.push(cloudPlace);
+      }
+    }
+    for (const initialPlace of INITIAL_PLACES) {
+      if (!seen.has(initialPlace.id)) {
+        seen.add(initialPlace.id);
+        merged.push(withCurrentHours(initialPlace));
+      }
+    }
+    return merged;
+  }, [places, firestoreSavedPlaces, nowTick]);
 
   const savedPlaces = useMemo(() => {
     return savedIds
@@ -662,22 +882,36 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
   );
 
   const handleToggleSave = (placeId: string) => {
-    setSavedIds((prev) => {
-      const exists = prev.includes(placeId);
+    const exists = savedIds.includes(placeId);
+    const nextIds = exists
+      ? savedIds.filter((id) => id !== placeId)
+      : [placeId, ...savedIds];
+
+    setSavedIds(nextIds);
+    showToast(exists ? 'Removed from your focus list.' : 'Saved to your focus list.');
+
+    if (firebaseUser) {
       if (exists) {
-        showToast('Removed from your focus list.');
-        return prev.filter((id) => id !== placeId);
+        void removeSavedPlaceFromFirestore(firebaseUser.uid, placeId).catch(handleCloudSyncError);
       } else {
-        showToast('Saved to your focus list.');
-        return [placeId, ...prev];
+        const targetPlace = allKnownPlaces.find((p) => p.id === placeId);
+        if (targetPlace) {
+          void savePlaceToFirestore(firebaseUser.uid, targetPlace).catch(handleCloudSyncError);
+        }
       }
-    });
+    }
   };
 
   const handleTogglePreference = (pref: string) => {
-    setPreferences((prev) =>
-      prev.includes(pref) ? prev.filter((item) => item !== pref) : [...prev, pref]
-    );
+    const nextPrefs = preferences.includes(pref)
+      ? preferences.filter((item) => item !== pref)
+      : [...preferences, pref];
+    setPreferences(nextPrefs);
+    if (firebaseUser) {
+      void updateUserProfileSettings(firebaseUser.uid, { preferences: nextPrefs }).catch(
+        handleCloudSyncError
+      );
+    }
   };
 
   const isOpenNowActive =
@@ -737,6 +971,7 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
     const result = await submitCommunityCheckIn({
       placeId,
       placeName: target?.name,
+      authorName: firebaseUser?.displayName || undefined,
       noiseLevel,
       tags,
       note,
@@ -750,6 +985,16 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
       ...prev,
       [result.placeStatus.placeId]: result.placeStatus,
     }));
+
+    if (firebaseUser) {
+      await createFirestoreCheckIn(firebaseUser, {
+        placeId,
+        placeName: target?.name,
+        noiseLevel,
+        tags,
+        note,
+      }).catch(handleCloudSyncError);
+    }
   };
 
   const handleOpenConcierge = (prompt?: string, mode?: ChatGroundingMode) => {
@@ -834,6 +1079,13 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
       <Navigation
         activeTab={activeNavTab}
         savedCount={savedIds.length}
+        authUser={
+          firebaseUser
+            ? { displayName: firebaseUser.displayName, email: firebaseUser.email }
+            : null
+        }
+        authBusy={authBusy}
+        onSignIn={() => void handleSignInWithGoogle()}
         onSelectTab={(tab) => {
           setPage(tab);
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -971,6 +1223,8 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
                   savedPlaces={savedPlaces}
                   openNowOnly={isOpenNowActive}
                   onToggleOpenNow={handleToggleOpenNow}
+                  isSignedIn={Boolean(firebaseUser)}
+                  onSignIn={() => void handleSignInWithGoogle()}
                   onSelectPlace={(id) => handleOpenPlaceDetails(id, 'saved')}
                   onRemoveSaved={handleToggleSave}
                   onExplore={() => setPage('explore')}
@@ -995,7 +1249,7 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
               {page === 'profile' && (
                 <ProfileScreen
                   savedCount={savedIds.length}
-                  checkInsCount={checkIns.length}
+                  checkInsCount={mergedCheckIns.length}
                   preferences={preferences}
                   notificationsEnabled={notificationsEnabled}
                   onToggleNotifications={handleToggleNotifications}
@@ -1006,6 +1260,11 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
                   onToggleLocation={() => {
                     const next = !locationEnabled;
                     setLocationEnabled(next);
+                    if (firebaseUser) {
+                      void updateUserProfileSettings(firebaseUser.uid, {
+                        locationEnabled: next,
+                      }).catch(handleCloudSyncError);
+                    }
                     showToast(next ? 'Live GPS location active.' : 'Using Downtown Plano, TX default.');
                   }}
                   quietAlertsEnabled={quietAlertsEnabled}

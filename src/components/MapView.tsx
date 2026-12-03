@@ -382,15 +382,15 @@ const GoogleMapCanvas: React.FC<GoogleMapCanvasProps> = ({
   );
 
   const hasLivePlaces = places.some((p) => p.isLivePlace);
+  const mapId =
+    (import.meta.env.VITE_GOOGLE_MAPS_MAP_ID as string | undefined)?.trim() || 'DEMO_MAP_ID';
 
   return (
-    // No mapId: the previous mapId="DEMO_MAP_ID" is a Google demo cloud style
-    // that, combined with a dark color scheme, rendered the Standard roadmap
-    // as a blank dark void with no streets or base tiles (Satellite imagery
-    // still worked, which is why only Standard looked broken). Without a
-    // mapId, Maps JS renders its default roadmap tiles. The dark chrome
-    // around the map is unchanged.
+    // AdvancedMarker requires a valid mapId (CF9). Use VITE_GOOGLE_MAPS_MAP_ID when
+    // configured, falling back to Google's DEMO_MAP_ID without ColorScheme.DARK so
+    // Standard roadmap tiles and markers both render reliably.
     <GoogleMap
+      mapId={mapId}
       mapTypeId={mapTypeId}
       defaultCenter={baseCenter}
       defaultZoom={DEFAULT_ZOOM}

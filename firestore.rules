@@ -1,0 +1,232 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable security primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'preferences',
+          'notificationsEnabled',
+          'quietAlertsEnabled',
+          'locationEnabled',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'preferences',
+          'notificationsEnabled',
+          'quietAlertsEnabled',
+          'locationEnabled',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.preferences is list
+        && data.preferences.size() <= 12
+        && (data.preferences.size() == 0 || (data.preferences[0] is string && data.preferences[0].size() <= 40))
+        && data.notificationsEnabled is bool
+        && data.quietAlertsEnabled is bool
+        && data.locationEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedPlace(data, userId, placeId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'placeId',
+          'name',
+          'category',
+          'neighborhood',
+          'noiseLevel',
+          'rating',
+          'distanceMiles',
+          'hoursLabel',
+          'isOpen',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'placeId',
+          'name',
+          'category',
+          'neighborhood',
+          'address',
+          'noiseLevel',
+          'rating',
+          'distanceMiles',
+          'hoursLabel',
+          'isOpen',
+          'imageUrl',
+          'createdAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.placeId is string
+        && data.placeId == placeId
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 160
+        && data.category is string
+        && data.category.size() >= 1
+        && data.category.size() <= 80
+        && data.neighborhood is string
+        && data.neighborhood.size() >= 1
+        && data.neighborhood.size() <= 120
+        && (!('address' in data) || (data.address is string && data.address.size() <= 240))
+        && data.noiseLevel in ['Very quiet', 'Quiet', 'Moderate', 'Busy']
+        && data.rating is number
+        && data.rating >= 0
+        && data.rating <= 5
+        && data.distanceMiles is number
+        && data.distanceMiles >= 0
+        && data.distanceMiles <= 500
+        && data.hoursLabel is string
+        && data.hoursLabel.size() >= 1
+        && data.hoursLabel.size() <= 160
+        && data.isOpen is bool
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 1200))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCheckIn(data) {
+      return data.keys().hasAll([
+          'authorId',
+          'authorName',
+          'placeId',
+          'placeName',
+          'noiseLevel',
+          'tags',
+          'note',
+          'visibility',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId',
+          'authorName',
+          'placeId',
+          'placeName',
+          'noiseLevel',
+          'tags',
+          'note',
+          'visibility',
+          'createdAt'
+        ])
+        && data.authorId is string
+        && data.authorId == request.auth.uid
+        && data.authorName is string
+        && data.authorName.size() >= 1
+        && data.authorName.size() <= 80
+        && isValidId(data.placeId)
+        && data.placeName is string
+        && data.placeName.size() >= 1
+        && data.placeName.size() <= 160
+        && data.noiseLevel in ['Very quiet', 'Moderate', 'Busy']
+        && data.tags is list
+        && data.tags.size() <= 10
+        && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 60))
+        && data.note is string
+        && data.note.size() <= 400
+        && data.visibility == 'public'
+        && data.createdAt is timestamp;
+    }
+
+    // Owner-isolated user profiles
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'preferences',
+          'notificationsEnabled',
+          'quietAlertsEnabled',
+          'locationEnabled',
+          'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+
+      // Subcollection for user's saved quiet places (master-gated via parent user doc)
+      match /savedPlaces/{placeId} {
+        allow get: if isValidId(userId) && isValidId(placeId) && isOwner(userId);
+        allow list: if isValidId(userId)
+          && isOwner(userId)
+          && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(placeId)
+          && isOwner(userId)
+          && isValidSavedPlace(incoming(), userId, placeId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(userId) && isValidId(placeId) && isOwner(userId);
+      }
+    }
+
+    // Community acoustic & workspace check-ins
+    match /checkIns/{checkInId} {
+      allow get: if isSignedIn()
+        && isValidId(checkInId)
+        && (existing().visibility == 'public' || existing().authorId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow create: if isVerified()
+        && isValidId(checkInId)
+        && isValidCheckIn(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(checkInId) && existing().authorId == request.auth.uid;
+    }
+  }
+}

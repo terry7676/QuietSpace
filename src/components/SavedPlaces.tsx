@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowUpDown, Bookmark, Clock, Compass, Star, Volume2 } from 'lucide-react';
+import { ArrowUpDown, Bookmark, Clock, Compass, LogIn, Star, Volume2 } from 'lucide-react';
 import { Place, SortOption } from '../types';
 import { getNoiseMeta, isKnownOpen } from '../utils/noise';
 import { PlaceImage } from './PlaceImage';
@@ -8,6 +8,8 @@ interface SavedPlacesProps {
   savedPlaces: Place[];
   openNowOnly?: boolean;
   onToggleOpenNow?: () => void;
+  isSignedIn?: boolean;
+  onSignIn?: () => void;
   onSelectPlace: (placeId: string) => void;
   onRemoveSaved: (placeId: string) => void;
   onExplore: () => void;
@@ -24,6 +26,8 @@ export const SavedPlaces: React.FC<SavedPlacesProps> = ({
   savedPlaces,
   openNowOnly,
   onToggleOpenNow,
+  isSignedIn = false,
+  onSignIn,
   onSelectPlace,
   onRemoveSaved,
   onExplore,
@@ -156,6 +160,22 @@ export const SavedPlaces: React.FC<SavedPlacesProps> = ({
         </div>
       </header>
 
+      {!isSignedIn && onSignIn && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#3A4653]/80 bg-[#151A21]/85 px-4 py-3 text-xs">
+          <span className="text-[#AAB6C4]">
+            Sign in with Google to save your focus list and Google Places bookmarks to the cloud.
+          </span>
+          <button
+            type="button"
+            onClick={onSignIn}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#49B8FF]/60 bg-[#1683FF]/15 px-3 py-1.5 font-medium text-[#F5F8FC] transition-colors hover:border-[#49B8FF]"
+          >
+            <LogIn className="h-3.5 w-3.5 text-[#49B8FF]" aria-hidden="true" />
+            <span>Sign in</span>
+          </button>
+        </div>
+      )}
+
       {sortedPlaces.length === 0 ? (
         <div className="chrome-surface mt-7 flex flex-col items-center justify-center rounded-3xl px-6 py-14 text-center">
           <Clock className="mb-3 h-7 w-7 text-[#49B8FF]" aria-hidden="true" />
@@ -189,7 +209,11 @@ export const SavedPlaces: React.FC<SavedPlacesProps> = ({
                     aria-label={`Open ${place.name}`}
                     className="block h-full w-full text-left"
                   >
-                    <PlaceImage src={place.imageUrl} alt={place.name} className="h-full w-full" />
+                    <PlaceImage
+                      src={place.imageUrl}
+                      alt={`${place.name} — ${place.category}`}
+                      className="h-full w-full"
+                    />
                     <div
                       aria-hidden="true"
                       className="absolute inset-0 bg-gradient-to-t from-[#0B0D10]/85 via-transparent to-transparent"

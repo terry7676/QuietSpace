@@ -1,4 +1,5 @@
 import type { useMapsLibrary } from '@vis.gl/react-google-maps';
+import { PLACE_IMAGES } from '../data/placeImages';
 import { NoiseStatus, Place, PlacePhotoAttribution, PlaceReview, PriceTier, UserLocation } from '../types';
 
 export function haversineMiles(
@@ -79,7 +80,7 @@ function inferFocusProfile(
       amenities: ['Strong Wi-Fi', 'Outlets', 'Natural light', 'Comfortable seating', 'Restrooms'],
       liveStatusHeadline: 'Very quiet baseline',
       liveStatusDetail: 'Library zone · check in to verify live seating',
-      fallbackImage: '/src/assets/images/central_library_1794802787611.jpg',
+      fallbackImage: PLACE_IMAGES.library,
     };
   }
 
@@ -95,7 +96,7 @@ function inferFocusProfile(
       amenities: ['Natural light', 'Comfortable seating', 'Restrooms'],
       liveStatusHeadline: 'Calm browsing & reading',
       liveStatusDetail: 'Bookstore atmosphere · check in with live Wi-Fi & outlets',
-      fallbackImage: '/src/assets/images/the_greenhouse_1794802787714.jpg',
+      fallbackImage: PLACE_IMAGES.atrium,
     };
   }
 
@@ -111,7 +112,7 @@ function inferFocusProfile(
       amenities: ['Strong Wi-Fi', 'Outlets', 'Natural light', 'Coffee', 'Restrooms'],
       liveStatusHeadline: 'Quiet tea house vibe',
       liveStatusDetail: 'Ideal for reading or laptops · tap Check in to update',
-      fallbackImage: '/src/assets/images/oak_bean_cafe_1794802786857.jpg',
+      fallbackImage: PLACE_IMAGES.cafe,
     };
   }
 
@@ -134,9 +135,7 @@ function inferFocusProfile(
     ],
     liveStatusHeadline: isLikelyModerate ? 'Moderate café hum' : 'Quiet right now',
     liveStatusDetail: 'Live Google venue · check in for current seat & noise status',
-    fallbackImage: isLikelyModerate
-      ? '/src/assets/images/focus_room_coworking_1794802788423.jpg'
-      : '/src/assets/images/oak_bean_cafe_1794802786857.jpg',
+    fallbackImage: isLikelyModerate ? PLACE_IMAGES.coworking : PLACE_IMAGES.cafe,
   };
 }
 
@@ -401,28 +400,34 @@ function mapSdkOrRestPlace(
   const distanceMiles = haversineMiles(userLocation.lat, userLocation.lng, coords.lat, coords.lng);
   const walkMinutes = Math.max(2, Math.round(distanceMiles * 19));
 
-  // Extract photo URI & required author attributions from Maps JS or Places REST photo
-  let imageUrl = profile.fallbackImage;
+  // Extract photo URI & required author attributions from Maps JS or Places REST photo,
+  // falling back to a real Street View photo of the establishment before generic category art.
+  const streetViewUrl = `/api/places/streetview?lat=${encodeURIComponent(
+    coords.lat.toFixed(6)
+  )}&lng=${encodeURIComponent(coords.lng.toFixed(6))}`;
+  const photoCandidates: string[] = [];
   const photoAttributions: PlacePhotoAttribution[] = [];
   const photos = Array.isArray(raw.photos) ? raw.photos : [];
-  if (photos.length > 0) {
-    const firstPhoto = photos[0] as {
+
+  for (let pIdx = 0; pIdx < Math.min(2, photos.length); pIdx++) {
+    const candidate = photos[pIdx] as {
       name?: string;
       getURI?: (opts?: { maxWidth?: number; maxHeight?: number }) => string;
       authorAttributions?: Array<{ displayName?: string; uri?: string }>;
     };
-    if (typeof firstPhoto.getURI === 'function') {
+    if (typeof candidate.getURI === 'function') {
       try {
-        imageUrl = firstPhoto.getURI({ maxWidth: 900, maxHeight: 600 });
+        const uri = candidate.getURI({ maxWidth: 900, maxHeight: 600 });
+        if (uri) photoCandidates.push(uri);
       } catch {
-        imageUrl = profile.fallbackImage;
+        // Skip broken SDK photo URI
       }
-    } else if (typeof firstPhoto.name === 'string' && firstPhoto.name.trim()) {
-      imageUrl = `/api/places/photo?name=${encodeURIComponent(firstPhoto.name.trim())}`;
+    } else if (typeof candidate.name === 'string' && candidate.name.trim()) {
+      photoCandidates.push(`/api/places/photo?name=${encodeURIComponent(candidate.name.trim())}`);
     }
 
-    if (Array.isArray(firstPhoto.authorAttributions)) {
-      for (const attr of firstPhoto.authorAttributions) {
+    if (pIdx === 0 && Array.isArray(candidate.authorAttributions)) {
+      for (const attr of candidate.authorAttributions) {
         if (attr.displayName) {
           photoAttributions.push({
             displayName: attr.displayName,
@@ -432,6 +437,11 @@ function mapSdkOrRestPlace(
       }
     }
   }
+
+  photoCandidates.push(streetViewUrl);
+  const imageUrl = photoCandidates[0] || profile.fallbackImage;
+  const secondaryImageUrl =
+    photoCandidates[1] && photoCandidates[1] !== imageUrl ? photoCandidates[1] : undefined;
 
   // Extract Google reviews
   const reviews: PlaceReview[] = [];
@@ -524,6 +534,8 @@ function mapSdkOrRestPlace(
         : undefined,
     photoAttributions: photoAttributions.length > 0 ? photoAttributions : undefined,
     imageUrl,
+    secondaryImageUrl,
+    fallbackImageUrl: profile.fallbackImage,
     mapCoords: { x, y },
     reviews,
   };

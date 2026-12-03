@@ -77,6 +77,8 @@ export interface Place {
   phoneNumber?: string;
   photoAttributions?: PlacePhotoAttribution[];
   imageUrl: string;
+  secondaryImageUrl?: string;
+  fallbackImageUrl?: string;
   mapCoords: { x: number; y: number };
   reviews: PlaceReview[];
 }

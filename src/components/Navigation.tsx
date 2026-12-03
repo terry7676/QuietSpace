@@ -1,7 +1,9 @@
 import React from 'react';
 import {
   Bookmark,
+  Cloud,
   Compass,
+  LogIn,
   Map as MapIcon,
   MessageSquareText,
   SlidersHorizontal,
@@ -13,6 +15,12 @@ import { Logo } from './Logo';
 interface NavigationProps {
   activeTab: NavTab;
   savedCount: number;
+  authUser?: {
+    displayName: string | null;
+    email: string | null;
+  } | null;
+  authBusy?: boolean;
+  onSignIn?: () => void;
   onSelectTab: (tab: NavTab) => void;
   onLogoClick: () => void;
   onOpenOnboarding: () => void;
@@ -29,6 +37,9 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ classN
 export const Navigation: React.FC<NavigationProps> = ({
   activeTab,
   savedCount,
+  authUser,
+  authBusy = false,
+  onSignIn,
   onSelectTab,
   onLogoClick,
   onOpenOnboarding,
@@ -84,7 +95,37 @@ export const Navigation: React.FC<NavigationProps> = ({
           </nav>
         </div>
 
-        <div className="space-y-3 border-t border-[#3A4653]/50 pt-5">
+        <div className="space-y-2.5 border-t border-[#3A4653]/50 pt-5">
+          {authUser ? (
+            <button
+              type="button"
+              onClick={() => onSelectTab('profile')}
+              className="flex w-full min-h-[44px] items-center justify-between gap-2 rounded-xl border border-[#31D6C1]/40 bg-[#151A21] px-3.5 py-2 text-left text-xs transition-colors hover:border-[#31D6C1]"
+            >
+              <span className="min-w-0">
+                <span className="block truncate font-medium text-[#F5F8FC]">
+                  {authUser.displayName || authUser.email || 'Signed in'}
+                </span>
+                <span className="block text-[10px] text-[#31D6C1]">Firebase sync active</span>
+              </span>
+              <Cloud className="h-4 w-4 shrink-0 text-[#31D6C1]" aria-hidden="true" />
+            </button>
+          ) : (
+            onSignIn && (
+              <button
+                type="button"
+                onClick={onSignIn}
+                disabled={authBusy}
+                className="flex w-full min-h-[44px] items-center gap-3 rounded-xl border border-[#49B8FF]/50 bg-[#1683FF]/12 px-3.5 py-2.5 text-xs font-medium text-[#F5F8FC] transition-colors hover:border-[#49B8FF] hover:bg-[#1683FF]/20 disabled:opacity-60"
+              >
+                <LogIn className="h-4 w-4 shrink-0 text-[#49B8FF]" aria-hidden="true" />
+                <span className="whitespace-nowrap">
+                  {authBusy ? 'Signing in...' : 'Sign in with Google'}
+                </span>
+              </button>
+            )
+          )}
+
           <button
             type="button"
             onClick={onOpenOnboarding}

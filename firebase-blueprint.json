@@ -1,0 +1,231 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user's QuietSpace focus preferences and notification settings.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown on profile and check-ins.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "preferences": {
+          "type": "array",
+          "description": "Bounded list of selected focus preferences (max 12)."
+        },
+        "notificationsEnabled": {
+          "type": "boolean",
+          "description": "Whether general quiet hour alerts are enabled."
+        },
+        "quietAlertsEnabled": {
+          "type": "boolean",
+          "description": "Whether Busy-to-Quiet real-time alerts are enabled."
+        },
+        "locationEnabled": {
+          "type": "boolean",
+          "description": "Whether browser geolocation is enabled."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "preferences",
+        "notificationsEnabled",
+        "quietAlertsEnabled",
+        "locationEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedPlace": {
+      "title": "SavedPlace",
+      "description": "A quiet workspace saved to a user's personal focus list.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who saved this place.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "placeId": {
+          "type": "string",
+          "description": "Unique place identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Venue display name.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "description": "Venue category label.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "neighborhood": {
+          "type": "string",
+          "description": "Neighborhood or city label.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "address": {
+          "type": "string",
+          "description": "Optional street address.",
+          "maxLength": 240
+        },
+        "noiseLevel": {
+          "type": "string",
+          "enum": ["Very quiet", "Quiet", "Moderate", "Busy"],
+          "description": "Last known noise level."
+        },
+        "rating": {
+          "type": "number",
+          "description": "Venue rating from 0 to 5."
+        },
+        "distanceMiles": {
+          "type": "number",
+          "description": "Approximate distance in miles."
+        },
+        "hoursLabel": {
+          "type": "string",
+          "description": "Opening hours summary.",
+          "maxLength": 160
+        },
+        "isOpen": {
+          "type": "boolean",
+          "description": "Whether the venue was open at save time."
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "Safe relative or HTTPS photo URL.",
+          "maxLength": 1200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when saved."
+        }
+      },
+      "required": [
+        "ownerId",
+        "placeId",
+        "name",
+        "category",
+        "neighborhood",
+        "noiseLevel",
+        "rating",
+        "distanceMiles",
+        "hoursLabel",
+        "isOpen",
+        "createdAt"
+      ]
+    },
+    "CommunityCheckIn": {
+      "title": "CommunityCheckIn",
+      "description": "Live user-submitted acoustic and workspace condition check-in for a place.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the check-in author.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Public display name of the author.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "placeId": {
+          "type": "string",
+          "description": "Place identifier this check-in applies to.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "placeName": {
+          "type": "string",
+          "description": "Human-readable name of the checked-in venue.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "noiseLevel": {
+          "type": "string",
+          "enum": ["Very quiet", "Moderate", "Busy"],
+          "description": "Reported current noise level."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Optional condition tags (max 10)."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional community note.",
+          "maxLength": 400
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"],
+          "description": "Visibility scope for community queries."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when check-in was submitted."
+        }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "placeId",
+        "placeName",
+        "noiseLevel",
+        "tags",
+        "note",
+        "visibility",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Stores each authenticated user's QuietSpace focus preferences and alert settings."
+    },
+    "/users/{userId}/savedPlaces/{placeId}": {
+      "schema": { "$ref": "#/entities/SavedPlace" },
+      "description": "Subcollection storing each user's saved focus places across devices."
+    },
+    "/checkIns/{checkInId}": {
+      "schema": { "$ref": "#/entities/CommunityCheckIn" },
+      "description": "Publicly readable (for signed-in users) community noise and workspace condition reports."
+    }
+  }
+}

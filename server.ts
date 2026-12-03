@@ -658,6 +658,15 @@ async function startServer() {
     });
   });
 
+  const placesSearchCache = new Map<
+    string,
+    {
+      places: unknown[];
+      resolvedLocation?: { lat: number; lng: number; label: string };
+      cachedAt: number;
+    }
+  >();
+
   // Server-side Places API (New) proxy (/api/places & /api/places/nearby) — avoids browser CORS and client-side referrer blocks
   async function handlePlacesSearch(req: express.Request, res: express.Response) {
     const mapsKey = getServerMapsApiKey();
@@ -816,7 +825,17 @@ async function startServer() {
             languageCode: 'en',
           };
 
-      const upstream = await fetch(endpoint, {
+      const searchCacheKey = `${endpoint}:${lat.toFixed(3)},${lng.toFixed(3)}:${radius}:${effectiveTextQuery.toLowerCase()}`;
+      const cachedSearch = placesSearchCache.get(searchCacheKey);
+      if (cachedSearch && Date.now() - cachedSearch.cachedAt < 5 * 60 * 1000) {
+        res.json({
+          places: cachedSearch.places,
+          resolvedLocation: cachedSearch.resolvedLocation ?? resolvedLocation,
+        });
+        return;
+      }
+
+      let upstream = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -825,6 +844,19 @@ async function startServer() {
         },
         body: JSON.stringify(payload),
       });
+
+      if (upstream.status === 503) {
+        await new Promise((r) => setTimeout(r, 500));
+        upstream = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': mapsKey,
+            'X-Goog-FieldMask': fieldMask,
+          },
+          body: JSON.stringify(payload),
+        });
+      }
 
       const json = (await upstream.json()) as {
         places?: Array<{
@@ -885,6 +917,16 @@ async function startServer() {
         return true;
       });
 
+      if (placesSearchCache.size >= 40) {
+        const oldestKey = placesSearchCache.keys().next().value;
+        if (oldestKey) placesSearchCache.delete(oldestKey);
+      }
+      placesSearchCache.set(searchCacheKey, {
+        places: workablePlaces,
+        resolvedLocation,
+        cachedAt: Date.now(),
+      });
+
       res.json({
         places: workablePlaces,
         resolvedLocation,
@@ -901,6 +943,56 @@ async function startServer() {
   app.post('/api/places', (req, res) => void handlePlacesSearch(req, res));
   app.post('/api/places/nearby', (req, res) => void handlePlacesSearch(req, res));
 
+  const placePhotoCache = new Map<
+    string,
+    { contentType: string; buf: Buffer; cachedAt: number }
+  >();
+  const placePhotoInFlight = new Map<
+    string,
+    Promise<{ ok: true; contentType: string; buf: Buffer } | { ok: false; status: number }>
+  >();
+
+  // Throttle outbound Google image fetches to prevent burst 429 rate limits
+  let activePhotoFetches = 0;
+  const photoFetchWaiters: Array<() => void> = [];
+  async function withPhotoSlot<T>(task: () => Promise<T>): Promise<T> {
+    if (activePhotoFetches >= 4) {
+      await new Promise<void>((resolve) => photoFetchWaiters.push(resolve));
+    }
+    activePhotoFetches += 1;
+    try {
+      return await task();
+    } finally {
+      activePhotoFetches -= 1;
+      const next = photoFetchWaiters.shift();
+      if (next) next();
+    }
+  }
+
+  async function fetchImageWithRetry(
+    url: string,
+    headers?: Record<string, string>
+  ): Promise<{ ok: true; contentType: string; buf: Buffer } | { ok: false; status: number }> {
+    const delays = [0, 450, 1000];
+    let lastStatus = 500;
+    for (let attempt = 0; attempt < delays.length; attempt++) {
+      if (delays[attempt] > 0) {
+        await new Promise((r) => setTimeout(r, delays[attempt]));
+      }
+      const upstream = await withPhotoSlot(() => fetch(url, headers ? { headers } : undefined));
+      if (upstream.ok) {
+        const contentType = upstream.headers.get('content-type') || 'image/jpeg';
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        return { ok: true, contentType, buf };
+      }
+      lastStatus = upstream.status;
+      if (upstream.status !== 429 && upstream.status !== 503) {
+        return { ok: false, status: upstream.status };
+      }
+    }
+    return { ok: false, status: lastStatus };
+  }
+
   // Server-side Places API (New) Photo Media proxy (avoids exposing API key in image URLs)
   app.get('/api/places/photo', async (req, res) => {
     const mapsKey = getServerMapsApiKey();
@@ -910,24 +1002,102 @@ async function startServer() {
       return;
     }
 
+    const cacheKey = `photo:${photoName}`;
+    const cached = placePhotoCache.get(cacheKey);
+    if (cached && Date.now() - cached.cachedAt < 6 * 60 * 60 * 1000) {
+      res.setHeader('Content-Type', cached.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(cached.buf);
+      return;
+    }
+
     try {
-      const upstream = await fetch(
-        `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=900`,
-        {
-          headers: {
-            'X-Goog-Api-Key': mapsKey,
-          },
-        }
-      );
-      if (!upstream.ok) {
-        res.status(upstream.status).end();
+      let pending = placePhotoInFlight.get(cacheKey);
+      if (!pending) {
+        pending = fetchImageWithRetry(
+          `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=900`,
+          { 'X-Goog-Api-Key': mapsKey }
+        ).finally(() => {
+          placePhotoInFlight.delete(cacheKey);
+        });
+        placePhotoInFlight.set(cacheKey, pending);
+      }
+
+      const result = await pending;
+      if (!result.ok) {
+        res.status(result.status).end();
         return;
       }
-      const contentType = upstream.headers.get('content-type') || 'image/jpeg';
-      res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      const buf = Buffer.from(await upstream.arrayBuffer());
-      res.send(buf);
+
+      if (placePhotoCache.size >= 200) {
+        const oldestKey = placePhotoCache.keys().next().value;
+        if (oldestKey) placePhotoCache.delete(oldestKey);
+      }
+      placePhotoCache.set(cacheKey, {
+        contentType: result.contentType,
+        buf: result.buf,
+        cachedAt: Date.now(),
+      });
+
+      res.setHeader('Content-Type', result.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(result.buf);
+    } catch {
+      res.status(500).end();
+    }
+  });
+
+  // Server-side Street View Static proxy for establishments without Places photos
+  app.get('/api/places/streetview', async (req, res) => {
+    const mapsKey = getServerMapsApiKey();
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    if (!mapsKey || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      res.status(400).end();
+      return;
+    }
+
+    const cacheKey = `sv:${lat.toFixed(5)},${lng.toFixed(5)}`;
+    const cached = placePhotoCache.get(cacheKey);
+    if (cached && Date.now() - cached.cachedAt < 6 * 60 * 60 * 1000) {
+      res.setHeader('Content-Type', cached.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(cached.buf);
+      return;
+    }
+
+    try {
+      let pending = placePhotoInFlight.get(cacheKey);
+      if (!pending) {
+        const svUrl =
+          `https://maps.googleapis.com/maps/api/streetview?size=900x600` +
+          `&location=${encodeURIComponent(`${lat},${lng}`)}` +
+          `&source=outdoor&return_error_code=true&key=${encodeURIComponent(mapsKey)}`;
+        pending = fetchImageWithRetry(svUrl).finally(() => {
+          placePhotoInFlight.delete(cacheKey);
+        });
+        placePhotoInFlight.set(cacheKey, pending);
+      }
+
+      const result = await pending;
+      if (!result.ok) {
+        res.status(result.status).end();
+        return;
+      }
+
+      if (placePhotoCache.size >= 200) {
+        const oldestKey = placePhotoCache.keys().next().value;
+        if (oldestKey) placePhotoCache.delete(oldestKey);
+      }
+      placePhotoCache.set(cacheKey, {
+        contentType: result.contentType,
+        buf: result.buf,
+        cachedAt: Date.now(),
+      });
+
+      res.setHeader('Content-Type', result.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(result.buf);
     } catch {
       res.status(500).end();
     }
