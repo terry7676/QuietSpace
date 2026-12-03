@@ -53,6 +53,10 @@ export interface Place {
   priceRangeTag: 'Free' | 'Under $10' | '$10–$25';
   hoursLabel: string;
   isOpen: boolean;
+  /** Daily hours range for curated places, e.g. "7:00 AM - 8:00 PM" or
+   *  "Open 24 hours". Open/closed is computed from this against the current
+   *  time — a hardcoded isOpen would freeze "Open now" wrong all day. */
+  hoursRange?: string;
   /** False when Google returned no opening-hours data at all — open/closed is
    *  unknown, so the place must never count as "open now". */
   hoursKnown?: boolean;

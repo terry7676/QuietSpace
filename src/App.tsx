@@ -28,7 +28,7 @@ import {
   submitCommunityCheckIn,
   triggerServerQuietShift,
 } from './services/communityRealtime';
-import { fetchLiveNearbyPlaces } from './services/placesLive';
+import { fetchLiveNearbyPlaces, getCuratedHoursInfo } from './services/placesLive';
 import {
   ChatGroundingMode,
   ChatMessage,
@@ -518,6 +518,16 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
     return merged;
   }, [livePlaces, sampleFallbackPlaces]);
 
+  // Curated places carry a daily hours range; evaluate open/closed against
+  // the current time (refreshed by the 30s nowTick) instead of trusting the
+  // hardcoded isOpen in the data — otherwise "Open now" at 3 AM lists cafés
+  // that closed at 7 PM.
+  const withCurrentHours = (place: Place): Place => {
+    if (!place.hoursRange) return place;
+    const info = getCuratedHoursInfo(place.hoursRange, new Date(nowTick));
+    return { ...place, isOpen: info.isOpen, hoursLabel: info.hoursLabel, hoursKnown: info.hoursKnown };
+  };
+
   // Merge server community statuses & real-time check-ins into basePlaces
   const places: Place[] = useMemo(() => {
     return basePlaces.map((base) => {
@@ -566,7 +576,7 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
         reportCount: status?.reportCount ?? placeReports.length,
         reviews: [...addedReviews, ...base.reviews],
       };
-    });
+    }).map(withCurrentHours);
   }, [basePlaces, checkIns, communityStatuses, nowTick]);
 
   // Ensure selectedPlaceId always points to an existing venue when live places replace curated ones
@@ -636,9 +646,9 @@ function AppContent({ hasMapsProvider, placesLib }: AppContentProps) {
 
   const allKnownPlaces = useMemo(() => {
     const seen = new Set(places.map((p) => p.id));
-    const extras = INITIAL_PLACES.filter((p) => !seen.has(p.id));
+    const extras = INITIAL_PLACES.filter((p) => !seen.has(p.id)).map(withCurrentHours);
     return [...places, ...extras];
-  }, [places]);
+  }, [places, nowTick]);
 
   const savedPlaces = useMemo(() => {
     return savedIds

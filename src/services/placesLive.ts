@@ -206,6 +206,32 @@ function isOpenFromTodayHours(cleanHours: string, now: Date): boolean | null {
   return parsedAny ? false : null;
 }
 
+/** Open/closed + label for a curated place from its daily hours range,
+ *  evaluated against the current time. Curated places used to carry a
+ *  hardcoded isOpen, so "Open now" at 3 AM listed cafés that closed at
+ *  7 PM — and the Annex showed closed all day. Ranges look like
+ *  "7:00 AM - 8:00 PM" or "Open 24 hours". */
+export function getCuratedHoursInfo(
+  hoursRange: string,
+  now: Date
+): { isOpen: boolean; hoursLabel: string; hoursKnown: boolean } {
+  if (/open\s*24\s*hours/i.test(hoursRange)) {
+    return { isOpen: true, hoursLabel: 'Open 24 hours', hoursKnown: true };
+  }
+  const open = isOpenFromTodayHours(hoursRange, now);
+  if (open === null) {
+    return { isOpen: false, hoursLabel: 'Hours unknown — check Google Maps', hoursKnown: false };
+  }
+  const parts = hoursRange.split(/–|—|-/).map((s) => s.trim());
+  const openText = parts[0] ?? '';
+  const closeText = parts[1] ?? '';
+  return {
+    isOpen: open,
+    hoursLabel: open ? `Open until ${closeText}` : `Closed · Opens at ${openText}`,
+    hoursKnown: true,
+  };
+}
+
 /** A single hours fragment that ends in the small hours (e.g. "12:00–4:30 AM")
  *  reads as if the venue is only open in the middle of the night. Google
  *  returns that as the day's hours for some 24-hour / overnight venues, so
